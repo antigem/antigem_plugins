@@ -8,7 +8,7 @@
 # Installed by rea-setup.sh (step "launcher", run with ANTIGEM_RUNTIME=chroot) as /usr/local/bin/rea-shell.
 T=/opt/antigem/tools
 export PATH="$T/node/bin:$PATH"
-export REA_JADX_MCP_JAR=$T/jadx-headless-mcp-0.8.0-all.jar REA_APKTOOL_COMMAND=/usr/local/bin/apktool \
+export REA_JADX_MCP_JAR=$T/jadx-headless-mcp.jar REA_APKTOOL_COMMAND=/usr/local/bin/apktool \
     REA_BINWALK_COMMAND=/usr/bin/binwalk REA_ADB_PATH=/usr/bin/adb
 rizin=$(command -v rizin 2>/dev/null) && export REA_RIZIN_COMMAND="$rizin"
 

@@ -8,7 +8,7 @@
 | "not in this server's tool groups" / "not available on this server" | Tool hidden by groups: add its group to the server or the tool to a group (`mcp.md`), then restart the server. |
 | "changes things: run it with rea_call_change" | On-demand server: that tool is marked ✎; call it with `rea_call_change` (and the reverse message for `rea_call`). |
 | JADX: Java missing / "jdk.compiler" | Install the Java 21 part (`rea-setup.sh java`). |
-| JADX: JAR not configured | Install the JADX part (`rea-setup.sh jadx`). |
+| JADX stays on Install or reports JAR not configured | Update AntiGem and REA → Setup files. Refresh the MCP launcher (`rea-setup.sh launcher`) to reuse an existing JAR, then check `rea-setup.sh status`. If `jadx=no`, install the JADX part (`rea-setup.sh jadx`). Restart the MCP server and run `rea-mcp --doctor`. |
 | JADX slow or out of memory on a huge APK | Normal in proot for the first call (up to a minute). Analyze `base.apk` only; close other apps. |
 | apktool decode fails | Reinstall the apktool part (latest jar). Split APKs: decode `base.apk`. |
 | objdump / rizin "Could not launch" | Install the Native code tools part (`rea-setup.sh native`). |

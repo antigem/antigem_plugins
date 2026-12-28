@@ -48,7 +48,7 @@ to repair or update it.
 | `java` | OpenJDK 21 headless | JADX, apktool |
 | `node` | Node.js 24 through nvm (not Ubuntu's apt Node, which is too old) | REA |
 | `rea` | REA (`npm i -g rea-agents`); rerun to update | everything |
-| `jadx` | jadx-headless-mcp 0.7.1 jar | Java/Kotlin decompiling |
+| `jadx` | JADX bridge (`jadx-headless-mcp.jar`) | Java/Kotlin decompiling |
 | `apktool` | latest official apktool jar (Ubuntu's 2.7 is old and has known bugs) | resources, manifest |
 | `native` | objdump (Ubuntu binutils) + rizin (Termux) | .so libraries |
 | `launcher` | `rea-mcp`, `rea-shell`, the tool filter, default tool groups | the MCP server |

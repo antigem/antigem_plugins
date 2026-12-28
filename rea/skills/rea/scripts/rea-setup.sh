@@ -65,8 +65,9 @@ fi
 NODE_MAJOR=24
 NVM_VERSION=v0.40.3
 JADX_VERSION=0.8.0
-JADX_JAR="jadx-headless-mcp-$JADX_VERSION-all.jar"
-JADX_URL="https://github.com/1013503897/jadx-headless-mcp/releases/download/v$JADX_VERSION/$JADX_JAR"
+JADX_JAR=jadx-headless-mcp.jar
+JADX_ASSET="jadx-headless-mcp-$JADX_VERSION-all.jar"
+JADX_URL="https://github.com/1013503897/jadx-headless-mcp/releases/download/v$JADX_VERSION/$JADX_ASSET"
 APKTOOL_FALLBACK=3.0.3
 KEEP="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 # Ubuntu's name for this CPU, in its JDK folder (java-21-openjdk-arm64 / -amd64)
@@ -188,11 +189,42 @@ step_rea() {
     return 0
 }
 
+# Keep the link relative so both Android and Ubuntu resolve it in the same tools directory.
+activate_jadx() {
+    local dir="$ROOTFS$T"
+    ln -sfnT "$1" "$dir/$JADX_JAR.next" && mv -Tf "$dir/$JADX_JAR.next" "$dir/$JADX_JAR" \
+        || die "Cannot activate $1"
+}
+
+# Setup 1.1.2 and earlier installed versioned files only. Never choose an arbitrary glob match.
+migrate_jadx() {
+    local asset
+    for asset in "$@"; do
+        [ -f "$ROOTFS$T/$asset" ] && [ -s "$ROOTFS$T/$asset" ] || continue
+        if inside "unzip -tq $T/$asset >/dev/null"; then
+            activate_jadx "$asset"
+            ok "Reused $asset"
+            return 0
+        fi
+    done
+    return 1
+}
+
 step_jadx() {
+    if [ ! -s "$ROOTFS$T/$JADX_JAR" ] && migrate_jadx "$JADX_ASSET"; then
+        return 0
+    fi
     need_in /usr/bin/curl base
+    need_in /usr/bin/unzip base
     say "Downloading jadx-headless-mcp $JADX_VERSION (JADX bridge REA uses)…"
-    inside "set -e; mkdir -p $T; curl -fL --retry 3 -o $T/$JADX_JAR.part '$JADX_URL'; mv $T/$JADX_JAR.part $T/$JADX_JAR; ls -la $T/$JADX_JAR" \
-        || die "Could not download $JADX_URL"
+    inside "set -e; mkdir -p $T; cd $T
+        tmp=\$(mktemp $JADX_ASSET.XXXXXX)
+        trap 'rm -f \"\$tmp\"' EXIT
+        curl -fL --retry 3 -o \"\$tmp\" '$JADX_URL'
+        unzip -tq \"\$tmp\"
+        chmod 644 \"\$tmp\"
+        mv -Tf \"\$tmp\" $JADX_ASSET" || die "Could not download or validate $JADX_URL"
+    activate_jadx "$JADX_ASSET"
     [ -e "$ROOTFS$JAVA_BIN" ] || say "Note: JADX also needs the 'java' step."
     ok "JADX bridge installed"
 }
@@ -289,6 +321,10 @@ step_firmware() {
 }
 
 step_launcher() {
+    if [ ! -s "$ROOTFS$T/$JADX_JAR" ]; then
+        # Frozen pre-link releases, newest first. Future versions always install the stable link.
+        migrate_jadx jadx-headless-mcp-0.8.0-all.jar jadx-headless-mcp-0.7.1-all.jar || :
+    fi
     say "Installing the rea-mcp launcher, rea-shell and the tool filter…"
     mkdir -p "$SHARE" || die "Cannot create $SHARE"
     as_user mkdir -p "$CONF" || die "Cannot create $CONF"
@@ -348,13 +384,13 @@ step_doctor() {
 installed() { [ -e "$1" ] && echo yes || echo no; }
 step_status() {
     echo "container=$(installed "$ROOTFS/usr/bin/apt-get")"
-    echo "base=$(installed "$ROOTFS/usr/bin/curl")"
+    echo "base=$( [ -e "$ROOTFS/usr/bin/curl" ] && [ -e "$ROOTFS/usr/bin/python3" ] && [ -e "$ROOTFS/usr/bin/unzip" ] && echo yes || echo no)"
     echo "java=$(installed "$ROOTFS$JAVA_BIN")"
     echo "node=$(installed "$ROOTFS$T/node/bin/node")"
     echo "rea=$(installed "$ROOTFS$T/node/lib/node_modules/rea-agents/package.json")"
-    echo "jadx=$(installed "$ROOTFS$T/$JADX_JAR")"
-    echo "apktool=$(installed "$ROOTFS$T/apktool.jar")"
-    echo "launcher=$(installed "$BIN/rea-mcp")"
+    echo "jadx=$( [ -f "$ROOTFS$T/$JADX_JAR" ] && [ -s "$ROOTFS$T/$JADX_JAR" ] && echo yes || echo no)"
+    echo "apktool=$( [ -s "$ROOTFS$T/apktool.jar" ] && [ -e "$ROOTFS/usr/local/bin/apktool" ] && echo yes || echo no)"
+    echo "launcher=$( [ -e "$BIN/rea-mcp" ] && [ -e "$BIN/rea-shell" ] && [ -e "$SHARE/rea-filter.mjs" ] && echo yes || echo no)"
     if [ "$RUNTIME" = chroot ]; then
         echo "native=$( [ -e /usr/bin/objdump ] && command -v rizin >/dev/null 2>&1 && echo yes || echo no)"
         echo "adb=$( [ -e /usr/bin/adb ] && [ -e /usr/bin/fastboot ] && echo yes || echo no)"
@@ -375,7 +411,7 @@ step_status() {
 step_uninstall() {
     say "Removing REA, its jars, hermes-dec and the launcher (the Ubuntu container, Java and Node stay)…"
     if has_container; then
-        inside "[ -x $T/node/bin/npm ] && npm uninstall -g rea-agents; rm -rf $T/$JADX_JAR $T/apktool.jar /usr/local/bin/apktool $T/hermes /usr/local/bin/hbc-*; true"
+        inside "[ -x $T/node/bin/npm ] && npm uninstall -g rea-agents; rm -f $T/$JADX_JAR $T/$JADX_JAR.next $T/jadx-headless-mcp-[0-9]*-all.jar; rm -rf $T/apktool.jar /usr/local/bin/apktool $T/hermes /usr/local/bin/hbc-*; true"
     fi
     rm -f "$BIN/rea-mcp" "$BIN/rea-shell"
     rm -rf "$SHARE"
