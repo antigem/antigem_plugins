@@ -36,10 +36,11 @@ def function(name):
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
-    with ZipFile(root / "fixture.jar", "w") as jar:
-        jar.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
+    for name in ("fixture.jar", "older.jar"):
+        with ZipFile(root / name, "w") as jar:
+            jar.writestr("META-INF/MANIFEST.MF", f"Manifest-Version: 1.0\nName: {name}\n")
     body = "\n".join(function(n) for n in ("activate_jadx", "migrate_jadx", "step_jadx"))
-    pins = "\n".join(line for line in setup.splitlines() if line.startswith("JADX_"))
+    pins = re.search(r"^JADX_VERSION=.*?^declare -A JADX_SHA256=\(.*?^\)", setup, re.M | re.S).group()
     legacy = re.search(r"^ +migrate_jadx (jadx-headless-mcp-.*) \|\| :", setup, re.M).group(1)
     subprocess.run(["bash", "-c", r'''
 set -euo pipefail
@@ -50,24 +51,54 @@ die() { echo "$*" >&2; exit 1; }
 need_in() { :; }
 inside() { bash -c "$1"; }
 curl() { cp "$FIXTURE" "$5"; }
-export -f curl
+unzip() { return 12; }  # Info-ZIP rejects both official JARs (#503).
+export -f curl unzip
 export FIXTURE="$PWD/fixture.jar"
 ''' + pins + "\n" + body + r'''
-printf broken > jadx-headless-mcp-0.7.1-all.jar
-cp fixture.jar jadx-headless-mcp-0.8.0-all.jar.part
-if migrate_jadx ''' + legacy + r'''; then exit 1; fi
-cp fixture.jar jadx-headless-mcp-0.7.1-all.jar
-cp fixture.jar jadx-headless-mcp-0.8.0-all.jar
-migrate_jadx ''' + legacy + r'''
-[[ $(readlink "$JADX_JAR") == jadx-headless-mcp-0.8.0-all.jar ]]
+legacy=(''' + legacy + r''')
+for asset in "$JADX_ASSET" "${legacy[@]}"; do
+    [[ ${JADX_SHA256[$asset]} =~ ^[0-9a-f]{64}$ ]]
+done
+older=jadx-headless-mcp-0.7.1-all.jar
+newer=jadx-headless-mcp-0.8.0-all.jar
+JADX_SHA256[$older]=$(sha256sum older.jar | cut -d' ' -f1)
+JADX_SHA256[$newer]=$(sha256sum fixture.jar | cut -d' ' -f1)
+JADX_SHA256[$JADX_ASSET]=${JADX_SHA256[$newer]}
+
+# Ignore partial files and JARs with a valid ZIP structure but the wrong digest.
+cp fixture.jar "$older"
+cp fixture.jar "$newer.part"
+if migrate_jadx "${legacy[@]}"; then exit 1; fi
+cp older.jar "$older"
+cp older.jar "$newer"
+migrate_jadx "${legacy[@]}"
+[[ $(readlink "$JADX_JAR") == "$older" ]]
+mv "$newer.part" "$newer"
+migrate_jadx "${legacy[@]}"
+[[ $(readlink "$JADX_JAR") == "$newer" ]]
+
+# Fresh install, then a failed reinstall of the same version must preserve its bytes.
+rm "$JADX_JAR" "$newer"
 step_jadx
 [[ $(readlink "$JADX_JAR") == "$JADX_ASSET" ]]
+cmp fixture.jar "$JADX_JAR"
+export FIXTURE="$PWD/older.jar"
+if (step_jadx) 2>error.log; then exit 1; fi
+grep -q 'SHA-256 verification failed' error.log
+cmp fixture.jar "$JADX_JAR"
+if compgen -G "$JADX_ASSET.*"; then exit 1; fi
+
+old=$(readlink "$JADX_JAR")
 JADX_ASSET=jadx-headless-mcp-99.0.0-all.jar
+if (step_jadx) 2>error.log; then exit 1; fi
+grep -q 'No SHA-256 pinned' error.log
+JADX_SHA256[$JADX_ASSET]=${JADX_SHA256[$newer]}
 export FIXTURE="$PWD/broken"
 printf broken > "$FIXTURE"
-old=$(readlink "$JADX_JAR")
-if (step_jadx); then exit 1; fi
-[[ $(readlink "$JADX_JAR") == "$old" && -s "$JADX_JAR" ]]
+if (step_jadx) 2>error.log; then exit 1; fi
+grep -q 'SHA-256 verification failed' error.log
+[[ $(readlink "$JADX_JAR") == "$old" && ! -e "$JADX_ASSET" ]]
+cmp fixture.jar "$JADX_JAR"
 export FIXTURE="$PWD/fixture.jar"
 step_jadx
 [[ $(readlink "$JADX_JAR") == "$JADX_ASSET" && -s "$JADX_JAR" ]]

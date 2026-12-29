@@ -5,8 +5,8 @@ The Android app and the setup package ship separately. Keep the paths used by th
 ## Bump JADX
 
 1. Check the upstream [JADX bridge releases](https://github.com/1013503897/jadx-headless-mcp/releases) for the exact tag, asset name, Java requirement and compatibility with REA.
-2. In [rea-setup.sh](skills/rea/scripts/rea-setup.sh), change **only `JADX_VERSION`** for a normal version bump. The script derives `JADX_ASSET` and `JADX_URL`. If upstream renames the asset, adjust those download details in the installer.
-3. Keep `JADX_JAR=jadx-headless-mcp.jar` unchanged. Both MCP and shell launchers use it in both runtimes. A relative link resolves from Android and inside Ubuntu. The installer checks the archive before switching that link. A failed download must leave the active JAR usable.
+2. In [rea-setup.sh](skills/rea/scripts/rea-setup.sh), set `JADX_VERSION` and add the exact asset filename and SHA-256 to `JADX_SHA256`. Compare the downloaded file with [REA's release pin](https://github.com/morluto/rea/blob/main/src/android/JadxRelease.ts) for that version. Keep the [0.8.0](https://github.com/morluto/rea/blob/3ca89d8272b3d8e49580ed261753ad6780df2839/src/android/JadxRelease.ts) and [0.7.1](https://github.com/morluto/rea/blob/aa848cf1d27117313efa1177fbfa06cc454ed922/src/android/JadxRelease.ts) pins for migration. The script derives `JADX_ASSET` and `JADX_URL` from the version.
+3. Keep `JADX_JAR=jadx-headless-mcp.jar` unchanged. Both MCP and shell launchers use it in both runtimes. A relative link resolves from Android and inside Ubuntu. Verify the digest before replacing the file or switching the link. A failed download must leave the active JAR usable. Both legacy releases have shared ZIP offsets for license files, which makes `unzip -t` reject the official bytes ([#503](https://github.com/antigem/antigem/issues/503)).
 4. Leave the two historical filenames in `step_launcher` alone. They migrate pre-link installs, including phones with both files. Never append future versions to that list. A setup update preserves the active bridge. **Reinstall JADX decompiler** to download the new pin.
 5. Update all three release metadata files below and ship them with the script change.
 
@@ -23,7 +23,7 @@ The Android app and the setup package ship separately. Keep the paths used by th
 
 ## Before release
 
-From the repository root on Linux with Bash, Python 3, GNU coreutils and unzip, run `python3 tools/check_rea.py`. The offline check compares launchers, exercises migration and simulates a corrupt download followed by a future upgrade. The corrupt fixture should fail validation. The check does not contact GitHub or install tools.
+From the repository root on Linux with Bash 4+, Python 3 and GNU coreutils, run `python3 tools/check_rea.py`. The offline check compares launchers and uses fixture digests to exercise migration, fresh installs, failed reinstalls and upgrades. It rejects missing pins, wrong versions and corrupt downloads. It does not contact GitHub or install tools.
 
 On a test phone select the candidate branch under **Settings → Device tools → REA → Setup files → Change**. Download the setup files. Exercise proot and chroot separately, with permission for any privileged steps.
 

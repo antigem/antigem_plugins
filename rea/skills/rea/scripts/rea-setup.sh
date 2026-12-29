@@ -68,6 +68,12 @@ JADX_VERSION=0.8.0
 JADX_JAR=jadx-headless-mcp.jar
 JADX_ASSET="jadx-headless-mcp-$JADX_VERSION-all.jar"
 JADX_URL="https://github.com/1013503897/jadx-headless-mcp/releases/download/v$JADX_VERSION/$JADX_ASSET"
+# REA's src/android/JadxRelease.ts pins the official assets. Their duplicate license
+# records share ZIP offsets, so unzip -t rejects even a byte-for-byte match (#503).
+declare -A JADX_SHA256=(
+    [jadx-headless-mcp-0.8.0-all.jar]=4b9a01c23845c123c217840182d2b5f2c26a7ca20dec3d08810b310fc80a2372
+    [jadx-headless-mcp-0.7.1-all.jar]=6e5eacf500b64292bfb73c49797c1958f6ee44646e43e868039ae7feb573ff75
+)
 APKTOOL_FALLBACK=3.0.3
 KEEP="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 # Ubuntu's name for this CPU, in its JDK folder (java-21-openjdk-arm64 / -amd64)
@@ -198,30 +204,38 @@ activate_jadx() {
 
 # Setup 1.1.2 and earlier installed versioned files only. Never choose an arbitrary glob match.
 migrate_jadx() {
-    local asset
+    local asset digest
     for asset in "$@"; do
         [ -f "$ROOTFS$T/$asset" ] && [ -s "$ROOTFS$T/$asset" ] || continue
-        if inside "unzip -tq $T/$asset >/dev/null"; then
+        digest=${JADX_SHA256[$asset]:-}
+        [ -n "$digest" ] || continue
+        if inside "sha256sum --check --status <<< '$digest  $T/$asset'"; then
             activate_jadx "$asset"
             ok "Reused $asset"
             return 0
         fi
+        say "Skipping $asset because its SHA-256 could not be verified."
     done
     return 1
 }
 
 step_jadx() {
+    local digest=${JADX_SHA256[$JADX_ASSET]:-}
+    [ -n "$digest" ] || die "No SHA-256 pinned for $JADX_ASSET"
+    need_in /usr/bin/sha256sum base
     if [ ! -s "$ROOTFS$T/$JADX_JAR" ] && migrate_jadx "$JADX_ASSET"; then
         return 0
     fi
     need_in /usr/bin/curl base
-    need_in /usr/bin/unzip base
     say "Downloading jadx-headless-mcp $JADX_VERSION (JADX bridge REA uses)…"
     inside "set -e; mkdir -p $T; cd $T
         tmp=\$(mktemp $JADX_ASSET.XXXXXX)
         trap 'rm -f \"\$tmp\"' EXIT
         curl -fL --retry 3 -o \"\$tmp\" '$JADX_URL'
-        unzip -tq \"\$tmp\"
+        sha256sum --check --status <<< \"$digest  \$tmp\" || {
+            echo 'SHA-256 verification failed for $JADX_ASSET' >&2
+            exit 1
+        }
         chmod 644 \"\$tmp\"
         mv -Tf \"\$tmp\" $JADX_ASSET" || die "Could not download or validate $JADX_URL"
     activate_jadx "$JADX_ASSET"
